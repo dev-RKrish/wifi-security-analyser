@@ -1,0 +1,240 @@
+{% extends "base.html" %}
+{% block title %}Model Analytics – WiFi Security Analyzer{% endblock %}
+{% block page_title %}Model Analytics{% endblock %}
+{% block content %}
+
+{% set rf  = meta.get('rf_metrics',  {}) %}
+{% set svm = meta.get('svm_metrics', {}) %}
+{% set imp = meta.get('importances', {}) %}
+
+<!-- Model status bar -->
+<div class="card" style="margin-bottom:16px">
+  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="dot active"></span>
+        <span style="font-size:13px;font-weight:600;color:#4caf7d">Models Loaded & Ready</span>
+      </div>
+      <span class="badge badge-blue">Random Forest – 200 Trees</span>
+      <span class="badge badge-green">SVM – RBF Kernel</span>
+      <span class="badge badge-purple">Isolation Forest</span>
+      <span class="badge badge-orange">LIME Explainability</span>
+    </div>
+    <div style="display:flex;gap:8px">
+      <a href="#" class="btn btn-ghost btn-sm" onclick="openDownloadModal(event)">⬇ Download Scan History</a>
+      <button class="btn btn-primary btn-sm" onclick="retrain(this)" id="retrain-btn">🔄 Re-train Models</button>
+    </div>
+  </div>
+</div>
+
+<!-- Metrics cards -->
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:16px">
+  <div class="card">
+    <div class="card-title">🌲 Random Forest Performance</div>
+    {% for k,lbl in [('accuracy','Accuracy'),('precision','Precision'),('recall','Recall'),('f1','F1 Score'),('auc','AUC-ROC')] %}
+    {% set val = (rf.get(k,0)|float) %}
+    <div class="prog-wrap">
+      <div class="prog-lbl">
+        <span style="font-weight:600">{{ lbl }}</span>
+        <span style="color:{% if val>=0.95 %}#4caf7d{% elif val>=0.8 %}#f59e0b{% else %}#ef4444{% endif %};font-weight:700">
+          {{ "%.2f"|format(val*100) }}%
+        </span>
+      </div>
+      <div class="prog-track">
+        <div class="prog-fill blue" style="width:{{ val*100 }}%"></div>
+      </div>
+    </div>
+    {% endfor %}
+    <div style="margin-top:12px;padding:10px;background:rgba(74,158,255,.07);border-radius:8px;font-size:12px;color:#8892b0">
+      Trained on <strong style="color:#4a9eff">{{ meta.get('trained_on',3000) }} samples</strong> |
+      Classes: Low Risk, Moderate, High Risk
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">🧠 SVM Performance</div>
+    {% for k,lbl in [('accuracy','Accuracy'),('precision','Precision'),('recall','Recall'),('f1','F1 Score'),('auc','AUC-ROC')] %}
+    {% set val = (svm.get(k,0)|float) %}
+    <div class="prog-wrap">
+      <div class="prog-lbl">
+        <span style="font-weight:600">{{ lbl }}</span>
+        <span style="color:{% if val>=0.95 %}#4caf7d{% elif val>=0.8 %}#f59e0b{% else %}#ef4444{% endif %};font-weight:700">
+          {{ "%.2f"|format(val*100) }}%
+        </span>
+      </div>
+      <div class="prog-track">
+        <div class="prog-fill green" style="width:{{ val*100 }}%"></div>
+      </div>
+    </div>
+    {% endfor %}
+    <div style="margin-top:12px;padding:10px;background:rgba(76,175,125,.07);border-radius:8px;font-size:12px;color:#8892b0">
+      Kernel: <strong style="color:#4caf7d">RBF</strong> |
+      C=10, gamma=scale | class_weight=balanced
+    </div>
+  </div>
+</div>
+
+<!-- Charts -->
+<div class="charts-grid" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-title">📡 Model Comparison – Radar Chart</div>
+    <div class="chart-box"><canvas id="c-radar"></canvas></div>
+  </div>
+  <div class="card">
+    <div class="card-title">📊 Feature Importances (Random Forest)</div>
+    <div class="chart-box"><canvas id="c-imp"></canvas></div>
+  </div>
+</div>
+
+<!-- Metric comparison bar chart -->
+<div class="card" style="margin-bottom:16px">
+  <div class="card-title">📈 RF vs SVM – Metric Comparison</div>
+  <div class="chart-box" style="height:200px"><canvas id="c-compare"></canvas></div>
+</div>
+
+<!-- Feature descriptions -->
+<div class="card" style="margin-bottom:16px">
+  <div class="card-title">🔬 Feature Descriptions Used in Training</div>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr><th>Feature</th><th>Description</th><th>Source</th><th>Importance</th></tr></thead>
+    <tbody>
+      <tr><td><code>signal_dbm</code></td><td>Received signal strength in dBm</td><td>OS / Scapy</td><td id="imp-signal_dbm">—</td></tr>
+      <tr><td><code>channel</code></td><td>Wi-Fi channel number (1–14)</td><td>OS</td><td id="imp-channel">—</td></tr>
+      <tr><td><code>frequency_band</code></td><td>0 = 2.4 GHz, 1 = 5 GHz</td><td>OS</td><td id="imp-frequency_band">—</td></tr>
+      <tr><td><code>encryption_score</code></td><td>0=Open, 1=WEP, 2=WPA, 3=WPA2, 4=WPA2/3, 5=WPA3</td><td>OS</td><td id="imp-encryption_score">—</td></tr>
+      <tr><td><code>beacon_interval</code></td><td>Time between beacon frames (TU, 1TU=1.024ms)</td><td>Scapy</td><td id="imp-beacon_interval">—</td></tr>
+      <tr><td><code>packet_rate</code></td><td>Observed frames per second</td><td>Scapy</td><td id="imp-packet_rate">—</td></tr>
+      <tr><td><code>inter_arrival_time</code></td><td>Mean time between consecutive frames (s)</td><td>Scapy</td><td id="imp-inter_arrival_time">—</td></tr>
+      <tr><td><code>tx_rate_mbps</code></td><td>Transmit link rate in Mbps</td><td>OS</td><td id="imp-tx_rate_mbps">—</td></tr>
+      <tr><td><code>rx_rate_mbps</code></td><td>Receive link rate in Mbps</td><td>OS</td><td id="imp-rx_rate_mbps">—</td></tr>
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<!-- Dataset info -->
+<div class="card">
+  <div class="card-title">📁 Training Dataset</div>
+  <div class="info-grid">
+    <div class="info-row"><span class="info-lbl">Total Samples</span><span class="info-val">{{ meta.get('trained_on', 3000) }}</span></div>
+    <div class="info-row"><span class="info-lbl">Per Class</span><span class="info-val">1000 each</span></div>
+    <div class="info-row"><span class="info-lbl">Train / Test Split</span><span class="info-val">80% / 20%</span></div>
+    <div class="info-row"><span class="info-lbl">Features</span><span class="info-val">9</span></div>
+    <div class="info-row"><span class="info-lbl">Classes</span><span class="info-val">Low Risk · Moderate · High Risk</span></div>
+    <div class="info-row"><span class="info-lbl">Anomaly Contamination</span><span class="info-val">15% (Isolation Forest)</span></div>
+    <div class="info-row"><span class="info-lbl">RF Trees</span><span class="info-val">200 (max_depth=15)</span></div>
+    <div class="info-row"><span class="info-lbl">SVM Kernel</span><span class="info-val">RBF, C=10, gamma=scale</span></div>
+    <div class="info-row"><span class="info-lbl">Dataset File</span><span class="info-val"><a href="/api/dataset" style="color:#4a9eff" target="_blank" title="Training dataset CSV">wifi_security_dataset.csv ⬇</a></span></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const rf  = {{ rf  | tojson }};
+const sv  = {{ svm | tojson }};
+const imp = {{ imp | tojson }};
+
+// Radar
+new Chart(document.getElementById("c-radar"),{
+  type:"radar",
+  data:{
+    labels:["Accuracy","Precision","Recall","F1","AUC"],
+    datasets:[
+      {label:"Random Forest",
+       data:[rf.accuracy,rf.precision,rf.recall,rf.f1,rf.auc].map(v=>(v||0)*100),
+       borderColor:"#4a9eff",backgroundColor:"rgba(74,158,255,.15)",
+       pointBackgroundColor:"#4a9eff",pointRadius:4},
+      {label:"SVM",
+       data:[sv.accuracy,sv.precision,sv.recall,sv.f1,sv.auc].map(v=>(v||0)*100),
+       borderColor:"#4caf7d",backgroundColor:"rgba(76,175,125,.15)",
+       pointBackgroundColor:"#4caf7d",pointRadius:4}
+    ]
+  },
+  options:{
+    responsive:true,maintainAspectRatio:false,
+    scales:{r:{min:0,max:100,grid:{color:"#2a3558"},
+               ticks:{display:false,stepSize:25},
+               pointLabels:{color:"#8892b0",font:{size:11}}}},
+    plugins:{legend:{labels:{color:"#8892b0"}}}
+  }
+});
+
+// Feature importance
+const sorted = Object.entries(imp).sort((a,b)=>b[1]-a[1]);
+new Chart(document.getElementById("c-imp"),{
+  type:"bar",
+  data:{
+    labels:sorted.map(([k])=>k.replace(/_/g," ")),
+    datasets:[{
+      data:sorted.map(([,v])=>(v*100).toFixed(2)),
+      backgroundColor:sorted.map((_,i)=>`hsl(${210+i*12},70%,${60-i*3}%)`),
+      borderWidth:1,borderRadius:4
+    }]
+  },
+  options:{
+    indexAxis:"y",responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{display:false}},
+    scales:{
+      x:{grid:{color:"#2a3558"},ticks:{callback:v=>v+"%"}},
+      y:{grid:{color:"#2a3558"},ticks:{font:{size:11}}}
+    }
+  }
+});
+
+// RF vs SVM comparison
+const metrics=["accuracy","precision","recall","f1","auc"];
+const mLabels=["Accuracy","Precision","Recall","F1","AUC"];
+new Chart(document.getElementById("c-compare"),{
+  type:"bar",
+  data:{
+    labels:mLabels,
+    datasets:[
+      {label:"Random Forest",data:metrics.map(m=>(rf[m]||0)*100),backgroundColor:"rgba(74,158,255,.7)",borderColor:"#4a9eff",borderWidth:1,borderRadius:4},
+      {label:"SVM",          data:metrics.map(m=>(sv[m]||0)*100),backgroundColor:"rgba(76,175,125,.7)",borderColor:"#4caf7d",borderWidth:1,borderRadius:4}
+    ]
+  },
+  options:{
+    responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{labels:{color:"#8892b0"}}},
+    scales:{
+      x:{grid:{color:"#2a3558"}},
+      y:{min:0,max:100,grid:{color:"#2a3558"},ticks:{callback:v=>v+"%"}}
+    }
+  }
+});
+
+// Fill importance cells in table
+Object.entries(imp).forEach(([k,v])=>{
+  const el=document.getElementById("imp-"+k);
+  if(el){
+    const pct=(v*100).toFixed(2);
+    el.innerHTML=`<div style="display:flex;align-items:center;gap:8px">
+      <div style="width:80px;height:6px;background:#2a3558;border-radius:3px;overflow:hidden">
+        <div style="width:${pct}%;height:100%;background:#4a9eff;border-radius:3px"></div>
+      </div>
+      <span style="font-family:monospace;font-size:12px">${pct}%</span>
+    </div>`;
+  }
+});
+
+async function retrain(btn){
+  btn.disabled=true; btn.textContent="Training… (may take 30s)";
+  try{
+    const r=await fetch("/api/retrain",{method:"POST"});
+    const d=await r.json();
+    if(d.success){
+      toast("Models retrained successfully!","success");
+      setTimeout(()=>location.reload(),1500);
+    } else {
+      toast("Retraining failed: "+d.error,"error");
+      btn.disabled=false; btn.textContent="🔄 Re-train Models";
+    }
+  } catch(e){
+    btn.disabled=false; btn.textContent="🔄 Re-train Models";
+    toast("Request failed","error");
+  }
+}
+</script>
+{% endblock %}

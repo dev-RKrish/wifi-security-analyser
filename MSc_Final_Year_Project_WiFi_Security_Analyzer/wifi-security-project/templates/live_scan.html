@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+{% block title %}Live Scan – WiFi Security Analyzer{% endblock %}
+{% block page_title %}Live Scan{% endblock %}
+{% block content %}
+<div style="max-width:960px;margin:0 auto">
+
+<div class="card" style="text-align:center;padding:44px 24px;margin-bottom:18px">
+  <div id="ui-idle">
+    <div style="font-size:54px;margin-bottom:16px">📡</div>
+    <h2 style="font-size:19px;font-weight:700;margin-bottom:10px">Scan Your Connected Wi-Fi Network</h2>
+    <p style="color:#8892b0;font-size:13px;max-width:520px;margin:0 auto 10px">
+      Uses <strong style="color:#4a9eff">Scapy</strong> for live 802.11 packet capture
+      (beacon interval, packet rate, inter-arrival time) combined with OS-native commands
+      for SSID, BSSID, encryption, signal and link rates.
+    </p>
+    <p style="color:#546e9a;font-size:12px;margin-bottom:28px">Only your currently connected network is scanned — no nearby networks.</p>
+    <button class="btn btn-primary" id="scan-btn" onclick="runScan()" style="padding:12px 32px;font-size:14px">
+      ▶ &nbsp; Start AI Scan
+    </button>
+  </div>
+  <div id="ui-done" style="display:none">
+    <div style="font-size:32px;margin-bottom:8px">✅</div>
+    <div style="font-size:15px;font-weight:700;color:#4caf7d;margin-bottom:16px">Scan Complete</div>
+    <button class="btn btn-ghost" onclick="resetScan()">🔄 Scan Again</button>
+  </div>
+</div>
+
+<div id="ui-error" style="display:none" class="card" style="margin-bottom:18px">
+  <div style="text-align:center;padding:28px">
+    <div style="font-size:44px;margin-bottom:12px">🔌</div>
+    <div style="font-size:16px;font-weight:700;color:#ef4444;margin-bottom:8px" id="err-title">Error</div>
+    <div style="color:#8892b0;font-size:13px;margin-bottom:16px" id="err-detail"></div>
+    <button class="btn btn-primary" onclick="resetScan()">Retry</button>
+  </div>
+</div>
+
+<!-- Results -->
+<div id="ui-result" style="display:none">
+
+  <!-- Network identity bar -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="sec-hdr">
+      <div>
+        <div style="font-size:20px;font-weight:800" id="r-ssid">—</div>
+        <div style="font-family:monospace;color:#8892b0;font-size:12px;margin-top:3px" id="r-bssid">—</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <div id="r-risk-badge"></div>
+        <div class="score-ring" id="r-score-ring">—</div>
+        <div>
+          <div style="font-size:11px;color:#8892b0">Security Score</div>
+          <div style="font-size:11px;color:#546e9a" id="r-ts"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+    <div class="section-title">📶 Network Parameters</div>
+    <div class="res-grid" id="r-params"></div>
+  </div>
+
+  <!-- AI Results row -->
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-bottom:14px">
+    <div class="card">
+      <div class="card-title">🌲 Random Forest</div>
+      <div style="font-size:20px;font-weight:700;margin-bottom:10px" id="r-rf-lbl"></div>
+      <div id="r-rf-probs"></div>
+      <div style="font-size:11px;color:#546e9a;margin-top:6px" id="r-rf-conf"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">🧠 SVM</div>
+      <div style="font-size:20px;font-weight:700;margin-bottom:10px" id="r-svm-lbl"></div>
+      <div id="r-svm-probs"></div>
+      <div style="font-size:11px;color:#546e9a;margin-top:6px" id="r-svm-conf"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">🚨 Anomaly Detection</div>
+      <div style="font-size:32px;margin-bottom:8px" id="r-anom-icon"></div>
+      <div style="font-size:15px;font-weight:600;margin-bottom:6px" id="r-anom-lbl"></div>
+      <div style="font-size:11px;color:#8892b0" id="r-anom-score"></div>
+    </div>
+  </div>
+
+  <!-- LIME + Feature importance -->
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+    <div class="card">
+      <div class="card-title">💡 LIME – Feature Contributions (RF)</div>
+      <div id="r-lime"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">📊 Feature Importances (RF)</div>
+      <div style="position:relative;height:200px"><canvas id="r-imp-chart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- Recommendations -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">🔒 Security Recommendations</div>
+    <div class="recs" id="r-recs"></div>
+  </div>
+
+  <div style="display:flex;gap:10px;justify-content:flex-end;margin-bottom:4px">
+    <a id="r-history-link" href="/history" class="btn btn-green">View in History →</a>
+  </div>
+</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let impChart=null;
+
+function resetScan(){
+  document.getElementById("ui-idle").style.display="block";
+  document.getElementById("ui-done").style.display="none";
+  document.getElementById("ui-error").style.display="none";
+  document.getElementById("ui-result").style.display="none";
+}
+
+async function runScan(){
+  document.getElementById("ui-idle").style.display="none";
+  document.getElementById("ui-error").style.display="none";
+  document.getElementById("ui-result").style.display="none";
+
+  const timer=showScanOverlay();
+  try{
+    const resp=await fetch("/api/scan",{method:"POST"});
+    const data=await resp.json();
+    hideScanOverlay(timer);
+    if(!data.success){
+      document.getElementById("err-title").textContent=data.error||"Scan failed";
+      document.getElementById("err-detail").textContent=data.hint||"";
+      document.getElementById("ui-error").style.display="block";
+      toast(data.error||"Scan failed","error");
+      return;
+    }
+    renderResult(data.result);
+  }catch(e){
+    hideScanOverlay(timer);
+    document.getElementById("err-title").textContent="Network error";
+    document.getElementById("err-detail").textContent=e.message;
+    document.getElementById("ui-error").style.display="block";
+    toast("Request failed","error");
+  }
+}
+
+function probBars(probs){
+  return Object.entries(probs).map(([k,v])=>{
+    const col=k==="High Risk"?"#ef4444":k==="Moderate"?"#f59e0b":"#4caf7d";
+    return `<div class="prog-wrap">
+      <div class="prog-lbl"><span>${k}</span><span>${v}%</span></div>
+      <div class="prog-track"><div class="prog-fill" style="width:${v}%;background:${col}"></div></div>
+    </div>`;
+  }).join("");
+}
+
+function renderResult(r){
+  document.getElementById("ui-done").style.display="block";
+  document.getElementById("ui-result").style.display="block";
+
+  // Header
+  document.getElementById("r-ssid").textContent=r.ssid||"Unknown";
+  document.getElementById("r-bssid").textContent=r.bssid||"—";
+  document.getElementById("r-ts").textContent="Scanned: "+(r.scan_time?new Date(r.scan_time).toLocaleString():"now");
+
+  // Risk badge
+  const rbc=r.rf_result==="High Risk"?"rb-high":r.rf_result==="Moderate"?"rb-mod":"rb-low";
+  document.getElementById("r-risk-badge").innerHTML=`<span class="${rbc}" style="font-size:13px;padding:6px 14px">● ${r.rf_result}</span>`;
+
+  // Score ring
+  const sc=r.security_score||0;
+  const ring=document.getElementById("r-score-ring");
+  ring.textContent=sc; ring.className="score-ring "+scoreClass(sc);
+
+  // Quality — always computed, never ?
+  const q=(r.quality&&r.quality!=="?"&&r.quality!=="Unknown")?r.quality:qualFromDbm(r.signal_dbm);
+
+  // Params grid
+  document.getElementById("r-params").innerHTML=`
+    <div class="res-item"><div class="res-lbl">Encryption</div><div class="res-val" style="font-size:17px">${esc(r.encryption)||"—"}</div></div>
+    <div class="res-item"><div class="res-lbl">Signal Strength</div><div class="res-val">${r.signal_dbm} <span style="font-size:13px">dBm</span></div></div>
+    <div class="res-item"><div class="res-lbl">Quality</div><div class="res-val" style="font-size:17px;color:${qualColor(q)}">${q}</div></div>
+    <div class="res-item"><div class="res-lbl">Channel</div><div class="res-val">${r.channel||"—"}</div></div>
+    <div class="res-item"><div class="res-lbl">Frequency</div><div class="res-val" style="font-size:17px">${esc(r.frequency)||"—"}</div></div>
+    <div class="res-item"><div class="res-lbl">Authentication</div><div class="res-val" style="font-size:14px">${esc(r.authentication)||"—"}</div></div>
+    <div class="res-item"><div class="res-lbl">TX Rate</div><div class="res-val">${r.tx_rate_mbps||0} <span style="font-size:12px">Mbps</span></div></div>
+    <div class="res-item"><div class="res-lbl">RX Rate</div><div class="res-val">${r.rx_rate_mbps||0} <span style="font-size:12px">Mbps</span></div></div>
+    <div class="res-item"><div class="res-lbl">Beacon Interval</div><div class="res-val">${r.beacon_interval||100} <span style="font-size:12px">TU</span></div></div>
+    <div class="res-item"><div class="res-lbl">Packet Rate</div><div class="res-val">${r.packet_rate||50} <span style="font-size:12px">pkt/s</span></div></div>
+    <div class="res-item"><div class="res-lbl">Inter-Arrival</div><div class="res-val" style="font-size:15px">${r.inter_arrival_time||0.02} <span style="font-size:11px">s</span></div></div>
+    <div class="res-item"><div class="res-lbl">Scapy Capture</div><div class="res-val" style="font-size:14px">${r.scapy_used?'<span class="badge badge-blue">● Live</span>':'<span class="badge badge-gray">OS Only</span>'}</div></div>
+    <div class="res-item"><div class="res-lbl">Platform</div><div class="res-val" style="font-size:14px">${esc(r.platform)||"—"}</div></div>
+    <div class="res-item"><div class="res-lbl">Scan Duration</div><div class="res-val" style="font-size:14px">${r.scan_duration_ms||0} <span style="font-size:11px">ms</span></div></div>
+  `;
+
+  // RF
+  document.getElementById("r-rf-lbl").innerHTML=`<span style="color:${riskColor(r.rf_result)}">${r.rf_result}</span>`;
+  document.getElementById("r-rf-conf").textContent=`Confidence: ${r.rf_confidence}%`;
+  document.getElementById("r-rf-probs").innerHTML=probBars(r.rf_probabilities||{});
+
+  // SVM
+  document.getElementById("r-svm-lbl").innerHTML=`<span style="color:${riskColor(r.svm_result)}">${r.svm_result}</span>`;
+  document.getElementById("r-svm-conf").textContent=`Confidence: ${r.svm_confidence}%`;
+  document.getElementById("r-svm-probs").innerHTML=probBars(r.svm_probabilities||{});
+
+  // Anomaly
+  document.getElementById("r-anom-icon").textContent=r.is_anomaly?"⚠️":"✅";
+  document.getElementById("r-anom-lbl").innerHTML=r.is_anomaly
+    ?'<span style="color:#ef4444">Anomaly Detected</span>'
+    :'<span style="color:#4caf7d">Normal Behaviour</span>';
+  document.getElementById("r-anom-score").textContent=`Isolation Forest score: ${r.anomaly_score}`;
+
+  // LIME
+  const lime=(r.lime_rf||[]).slice(0,6);
+  const mw=Math.max(...lime.map(([,w])=>Math.abs(w)),0.001);
+  document.getElementById("r-lime").innerHTML=lime.length?lime.map(([f,w])=>{
+    const pct=Math.round(Math.abs(w)/mw*100);
+    return `<div class="lime-row">
+      <span class="lime-feat">${f.replace(/_/g," ")}</span>
+      <div class="lime-track"><div class="lime-bar ${w>=0?'lime-pos':'lime-neg'}" style="width:${pct}%"></div></div>
+      <span class="lime-w" style="color:${w>=0?'#4caf7d':'#ef4444'}">${w>=0?'▲':'▼'}${Math.abs(w).toFixed(3)}</span>
+    </div>`;
+  }).join(""):'<p style="color:#546e9a;font-size:12px">LIME requires lime package. Run: pip install lime</p>';
+
+  // Feature importance chart
+  const fi=r.feature_importances||{};
+  if(impChart)impChart.destroy();
+  impChart=new Chart(document.getElementById("r-imp-chart"),{
+    type:"bar",
+    data:{labels:Object.keys(fi).map(k=>k.replace(/_/g," ")),
+          datasets:[{data:Object.values(fi).map(v=>(v*100).toFixed(1)),
+                     backgroundColor:"rgba(74,158,255,.75)",borderColor:"#4a9eff",borderWidth:1,borderRadius:4}]},
+    options:{indexAxis:"y",responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+             scales:{x:{grid:{color:"#2a3558"},ticks:{callback:v=>v+"%"}},y:{grid:{color:"#2a3558"}}}}
+  });
+
+  // Recommendations
+  const sevCol={Critical:"#ef4444",High:"#f59e0b",Medium:"#4a9eff",Low:"#4caf7d",Info:"#8892b0"};
+  document.getElementById("r-recs").innerHTML=(r.recommendations||[]).map(rc=>
+    `<div class="rec ${rc.severity}">
+       <span class="rec-sev" style="color:${sevCol[rc.severity]||'#8892b0'}">${rc.severity}</span>
+       <span class="rec-msg">${esc(rc.message)}</span>
+     </div>`
+  ).join("")||'<p style="color:#546e9a;font-size:12px">No recommendations.</p>';
+
+  // History link
+  if(r.id) document.getElementById("r-history-link").href=`/history/${r.id}`;
+
+  toast(`Scan complete — ${r.rf_result}`,
+        r.rf_result==="High Risk"?"error":r.rf_result==="Moderate"?"warning":"success");
+
+  // Scroll to result
+  document.getElementById("ui-result").scrollIntoView({behavior:"smooth",block:"start"});
+}
+</script>
+{% endblock %}

@@ -1,0 +1,247 @@
+{% extends "base.html" %}
+{% block title %}Scan #{{ scan.id }} – WiFi Security Analyzer{% endblock %}
+{% block page_title %}Scan Detail #{{ scan.id }}{% endblock %}
+{% block content %}
+{% set q = scan.quality if (scan.quality and scan.quality not in ['?','Unknown','']) else
+           ('Excellent' if scan.signal_dbm >= -50 else
+            'Good'      if scan.signal_dbm >= -60 else
+            'Fair'      if scan.signal_dbm >= -70 else
+            'Poor'      if scan.signal_dbm >= -80 else 'Very Poor') %}
+<div style="max-width:980px;margin:0 auto">
+
+  <!-- Back + meta bar -->
+  <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap">
+    <a href="{{ url_for('history') }}" class="btn btn-ghost">← Back to History</a>
+    <span style="color:#546e9a;font-size:12px">Scanned: {{ scan.scan_time[:19] if scan.scan_time else '—' }}</span>
+    {% if scan.scapy_used %}<span class="badge badge-blue">● Scapy Live Capture</span>{% endif %}
+    <span style="color:#546e9a;font-size:12px">Duration: {{ scan.scan_duration_ms }} ms</span>
+  </div>
+
+  <!-- Header card -->
+  <div class="card" style="margin-bottom:14px">
+    <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap">
+      <div style="flex:1;min-width:200px">
+        <div style="font-size:24px;font-weight:800">{{ scan.ssid or '—' }}</div>
+        <div style="font-family:monospace;color:#8892b0;font-size:12px;margin-top:5px">{{ scan.bssid or '—' }}</div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          {% if scan.rf_result=='High Risk' %}<span class="rb-high" style="font-size:13px;padding:5px 14px">● High Risk</span>
+          {% elif scan.rf_result=='Moderate' %}<span class="rb-mod" style="font-size:13px;padding:5px 14px">● Moderate</span>
+          {% else %}<span class="rb-low" style="font-size:13px;padding:5px 14px">● Low Risk</span>{% endif %}
+          <span class="badge badge-blue">{{ scan.encryption or '—' }}</span>
+          {% if scan.is_anomaly %}<span class="badge badge-red">⚠ Anomaly</span>{% endif %}
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:6px">
+        <div class="score-ring {% if scan.security_score>=70 %}hi{% elif scan.security_score>=40 %}mid{% else %}lo{% endif %}" style="width:80px;height:80px;font-size:20px;border-width:5px">{{ scan.security_score }}</div>
+        <div style="font-size:11px;color:#8892b0">Security Score</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Network parameters -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="section-title">📶 Network Parameters</div>
+    <div class="info-grid">
+      <div class="info-row"><span class="info-lbl">SSID</span><span class="info-val">{{ scan.ssid or '—' }}</span></div>
+      <div class="info-row"><span class="info-lbl">BSSID / MAC</span><span class="info-val" style="font-family:monospace;font-size:12px">{{ scan.bssid or '—' }}</span></div>
+      <div class="info-row"><span class="info-lbl">Encryption</span><span class="info-val">{{ scan.encryption or '—' }}</span></div>
+      <div class="info-row"><span class="info-lbl">Authentication</span><span class="info-val" style="font-size:13px">{{ scan.authentication or '—' }}</span></div>
+      <div class="info-row">
+        <span class="info-lbl">Signal Strength</span>
+        <span class="info-val">{{ scan.signal_dbm }} dBm ({{ scan.signal_percent or '—' }}%)</span>
+      </div>
+      <div class="info-row">
+        <span class="info-lbl">Signal Quality</span>
+        <span class="info-val" style="color:{% if q in ['Excellent','Good'] %}#4caf7d{% elif q=='Fair' %}#f59e0b{% else %}#ef4444{% endif %}">{{ q }}</span>
+      </div>
+      <div class="info-row"><span class="info-lbl">Channel</span><span class="info-val">{{ scan.channel or '—' }}</span></div>
+      <div class="info-row"><span class="info-lbl">Frequency</span><span class="info-val">{{ scan.frequency or '—' }}</span></div>
+      <div class="info-row"><span class="info-lbl">Band</span><span class="info-val">{{ scan.band or '—' }}</span></div>
+      <div class="info-row"><span class="info-lbl">TX Rate</span><span class="info-val">{{ scan.tx_rate_mbps }} Mbps</span></div>
+      <div class="info-row"><span class="info-lbl">RX Rate</span><span class="info-val">{{ scan.rx_rate_mbps }} Mbps</span></div>
+      <div class="info-row"><span class="info-lbl">Beacon Interval</span><span class="info-val">{{ scan.beacon_interval }} TU</span></div>
+      <div class="info-row"><span class="info-lbl">Packet Rate</span><span class="info-val">{{ scan.packet_rate }} pkt/s</span></div>
+      <div class="info-row"><span class="info-lbl">Inter-Arrival Time</span><span class="info-val">{{ scan.inter_arrival_time }} s</span></div>
+      <div class="info-row"><span class="info-lbl">Interface</span><span class="info-val">{{ scan.interface or '—' }}</span></div>
+      <div class="info-row"><span class="info-lbl">Platform</span><span class="info-val">{{ scan.platform or '—' }}</span></div>
+      <div class="info-row">
+        <span class="info-lbl">Scapy Capture</span>
+        <span class="info-val">{% if scan.scapy_used %}<span class="badge badge-blue">● Live</span>{% else %}<span class="badge badge-gray">OS Only</span>{% endif %}</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Results -->
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-bottom:14px">
+    <!-- RF -->
+    <div class="card">
+      <div class="card-title">🌲 Random Forest</div>
+      <div style="font-size:20px;font-weight:700;margin-bottom:10px;color:
+        {% if scan.rf_result=='High Risk' %}#ef4444{% elif scan.rf_result=='Moderate' %}#f59e0b{% else %}#4caf7d{% endif %}">
+        {{ scan.rf_result or '—' }}
+      </div>
+      <div style="font-size:11px;color:#546e9a;margin-bottom:10px">Confidence: {{ scan.rf_confidence }}%</div>
+      {% if scan.rf_probabilities %}
+        {% for k,v in scan.rf_probabilities.items() %}
+        <div class="prog-wrap">
+          <div class="prog-lbl"><span>{{ k }}</span><span>{{ v }}%</span></div>
+          <div class="prog-track">
+            <div class="prog-fill {% if k=='High Risk' %}red{% elif k=='Moderate' %}orange{% else %}green{% endif %}" style="width:{{ v }}%"></div>
+          </div>
+        </div>
+        {% endfor %}
+      {% endif %}
+    </div>
+    <!-- SVM -->
+    <div class="card">
+      <div class="card-title">🧠 SVM</div>
+      <div style="font-size:20px;font-weight:700;margin-bottom:10px;color:
+        {% if scan.svm_result=='High Risk' %}#ef4444{% elif scan.svm_result=='Moderate' %}#f59e0b{% else %}#4caf7d{% endif %}">
+        {{ scan.svm_result or '—' }}
+      </div>
+      <div style="font-size:11px;color:#546e9a;margin-bottom:10px">Confidence: {{ scan.svm_confidence }}%</div>
+      {% if scan.svm_probabilities %}
+        {% for k,v in scan.svm_probabilities.items() %}
+        <div class="prog-wrap">
+          <div class="prog-lbl"><span>{{ k }}</span><span>{{ v }}%</span></div>
+          <div class="prog-track">
+            <div class="prog-fill {% if k=='High Risk' %}red{% elif k=='Moderate' %}orange{% else %}green{% endif %}" style="width:{{ v }}%"></div>
+          </div>
+        </div>
+        {% endfor %}
+      {% endif %}
+    </div>
+    <!-- Anomaly -->
+    <div class="card">
+      <div class="card-title">🚨 Anomaly Detection</div>
+      <div style="font-size:36px;margin-bottom:10px">{% if scan.is_anomaly %}⚠️{% else %}✅{% endif %}</div>
+      <div style="font-size:16px;font-weight:700;margin-bottom:8px;color:{% if scan.is_anomaly %}#ef4444{% else %}#4caf7d{% endif %}">
+        {% if scan.is_anomaly %}Anomaly Detected{% else %}Normal Behaviour{% endif %}
+      </div>
+      <div style="font-size:12px;color:#8892b0">Isolation Forest score:</div>
+      <div style="font-size:14px;font-weight:600;color:#8892b0;margin-top:3px">{{ scan.anomaly_score }}</div>
+    </div>
+  </div>
+
+  <!-- Charts row -->
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+    <!-- LIME -->
+    <div class="card">
+      <div class="card-title">💡 LIME – Feature Contributions (RF)</div>
+      {% if scan.lime_rf %}
+        <div id="lime-rf-bars"></div>
+      {% else %}
+        <p style="color:#546e9a;font-size:12px">No LIME data available. Install lime package.</p>
+      {% endif %}
+    </div>
+    <!-- Feature importance -->
+    <div class="card">
+      <div class="card-title">📊 Feature Importances (Random Forest)</div>
+      <div style="position:relative;height:220px"><canvas id="imp-chart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- Probability comparison chart -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">📈 Model Probability Comparison</div>
+    <div style="position:relative;height:200px"><canvas id="prob-chart"></canvas></div>
+  </div>
+
+  <!-- Recommendations -->
+  {% if scan.recommendations %}
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">🔒 Security Recommendations</div>
+    <div class="recs">
+    {% for r in scan.recommendations %}
+    <div class="rec {{ r.severity }}">
+      <span class="rec-sev" style="color:{% if r.severity=='Critical' %}#ef4444{% elif r.severity=='High' %}#f59e0b{% elif r.severity=='Medium' %}#4a9eff{% elif r.severity=='Low' %}#4caf7d{% else %}#8892b0{% endif %}">
+        {{ r.severity }}
+      </span>
+      <span class="rec-msg">{{ r.message }}</span>
+    </div>
+    {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+    <a href="{{ url_for('history') }}" class="btn btn-ghost">← Back to History</a>
+    <a href="{{ url_for('live_scan') }}" class="btn btn-primary">+ New Scan</a>
+    <button class="btn btn-danger" onclick="delAndGo({{ scan.id }})">🗑 Delete This Scan</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// LIME bars
+{% if scan.lime_rf %}
+const limeData = {{ scan.lime_rf | tojson }};
+const maxW = Math.max(...limeData.map(([,w])=>Math.abs(w)), 0.001);
+document.getElementById("lime-rf-bars").innerHTML = limeData.map(([f,w])=>{
+  const pct = Math.round(Math.abs(w)/maxW*100);
+  return `<div class="lime-row">
+    <span class="lime-feat">${f.replace(/_/g," ")}</span>
+    <div class="lime-track"><div class="lime-bar ${w>=0?'lime-pos':'lime-neg'}" style="width:${pct}%"></div></div>
+    <span class="lime-w" style="color:${w>=0?'#4caf7d':'#ef4444'}">${w>=0?'▲':'▼'}${Math.abs(w).toFixed(3)}</span>
+  </div>`;
+}).join("");
+{% endif %}
+
+// Feature importance chart
+{% if scan.feature_importances %}
+const fi = {{ scan.feature_importances | tojson }};
+const fiEntries = Object.entries(fi).sort((a,b)=>b[1]-a[1]);
+new Chart(document.getElementById("imp-chart"),{
+  type:"bar",
+  data:{
+    labels: fiEntries.map(([k])=>k.replace(/_/g," ")),
+    datasets:[{
+      data: fiEntries.map(([,v])=>(v*100).toFixed(2)),
+      backgroundColor:"rgba(74,158,255,.75)",
+      borderColor:"#4a9eff",borderWidth:1,borderRadius:4
+    }]
+  },
+  options:{
+    indexAxis:"y",responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{display:false}},
+    scales:{
+      x:{grid:{color:"#2a3558"},ticks:{callback:v=>v+"%"}},
+      y:{grid:{color:"#2a3558"}}
+    }
+  }
+});
+{% endif %}
+
+// Probability comparison chart
+{% if scan.rf_probabilities and scan.svm_probabilities %}
+const rfP  = {{ scan.rf_probabilities  | tojson }};
+const svmP = {{ scan.svm_probabilities | tojson }};
+const labs = Object.keys(rfP);
+new Chart(document.getElementById("prob-chart"),{
+  type:"bar",
+  data:{
+    labels: labs,
+    datasets:[
+      {label:"Random Forest",data:Object.values(rfP),backgroundColor:"rgba(74,158,255,.7)",borderColor:"#4a9eff",borderWidth:1,borderRadius:4},
+      {label:"SVM",          data:Object.values(svmP),backgroundColor:"rgba(76,175,125,.7)",borderColor:"#4caf7d",borderWidth:1,borderRadius:4}
+    ]
+  },
+  options:{
+    responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{labels:{color:"#8892b0"}}},
+    scales:{
+      x:{grid:{color:"#2a3558"}},
+      y:{min:0,max:100,grid:{color:"#2a3558"},ticks:{callback:v=>v+"%"}}
+    }
+  }
+});
+{% endif %}
+
+async function delAndGo(id){
+  if(!confirm("Delete this scan permanently?"))return;
+  const r = await fetch(`/api/scan/${id}`,{method:"DELETE"});
+  if((await r.json()).success){ toast("Deleted","success"); setTimeout(()=>location.href="/history",800); }
+}
+</script>
+{% endblock %}

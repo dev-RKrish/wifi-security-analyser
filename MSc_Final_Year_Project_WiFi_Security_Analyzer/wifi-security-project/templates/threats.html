@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Threats – WiFi Security Analyzer{% endblock %}
+{% block page_title %}Threats & Alerts{% endblock %}
+{% block content %}
+
+<div class="stats-grid" style="margin-bottom:18px">
+  <div class="stat-card red"><div class="stat-lbl">High Risk</div><div class="stat-val red">{{ stats.high_risk }}</div><div class="stat-sub">scans</div></div>
+  <div class="stat-card purple"><div class="stat-lbl">Anomalies</div><div class="stat-val purple">{{ stats.anomalies }}</div><div class="stat-sub">detected</div></div>
+  <div class="stat-card orange"><div class="stat-lbl">Total Threats</div><div class="stat-val orange">{{ threats|length }}</div><div class="stat-sub">in history</div></div>
+</div>
+
+<div class="card">
+  <div class="card-title">All Detected Threats</div>
+  {% if threats %}
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr>
+      <th>SSID</th><th>BSSID</th><th>Encryption</th><th>Signal</th>
+      <th>Quality</th><th>Anomaly</th><th>RF Risk</th><th>Score</th>
+      <th>Time</th><th></th>
+    </tr></thead>
+    <tbody>
+    {% for s in threats %}
+    {% set q = s.quality if (s.quality and s.quality not in ['?','Unknown','']) else
+               ('Excellent' if s.signal_dbm >= -50 else
+                'Good'      if s.signal_dbm >= -60 else
+                'Fair'      if s.signal_dbm >= -70 else
+                'Poor'      if s.signal_dbm >= -80 else 'Very Poor') %}
+    <tr>
+      <td><strong>{{ s.ssid or '—' }}</strong></td>
+      <td><code style="font-size:11px;color:#8892b0">{{ s.bssid or '—' }}</code></td>
+      <td><span class="badge badge-blue">{{ s.encryption or '—' }}</span></td>
+      <td>{{ s.signal_dbm }} dBm</td>
+      <td><span class="badge {% if q in ['Excellent','Good'] %}badge-green{% elif q=='Fair' %}badge-orange{% else %}badge-red{% endif %}">{{ q }}</span></td>
+      <td>{% if s.is_anomaly %}<span class="badge badge-red">⚠ Yes</span>{% else %}<span class="badge badge-orange">Risk</span>{% endif %}</td>
+      <td>{% if s.rf_result=='High Risk' %}<span class="rb-high">● High Risk</span>{% elif s.rf_result=='Moderate' %}<span class="rb-mod">● Moderate</span>{% else %}<span class="rb-low">● Low Risk</span>{% endif %}</td>
+      <td><strong style="color:{% if s.security_score>=70 %}#4caf7d{% elif s.security_score>=40 %}#f59e0b{% else %}#ef4444{% endif %}">{{ s.security_score }}/100</strong></td>
+      <td style="color:#546e9a;font-size:11px;white-space:nowrap">{{ s.scan_time[:16] if s.scan_time else '—' }}</td>
+      <td><a href="{{ url_for('history_detail', sid=s.id) }}" class="btn btn-ghost btn-sm">👁 View</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="empty">
+    <div class="empty-icon">🛡️</div>
+    <div style="font-size:15px;font-weight:600;margin-bottom:8px">No threats detected</div>
+    <div style="font-size:13px">All scanned networks appear safe. Keep scanning regularly.</div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

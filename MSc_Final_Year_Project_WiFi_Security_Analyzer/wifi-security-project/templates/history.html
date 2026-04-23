@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}History – WiFi Security Analyzer{% endblock %}
+{% block page_title %}Scan History{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="sec-hdr">
+    <div>
+      <div class="card-title" style="margin:0">All Scan Records</div>
+      <div style="font-size:12px;color:#546e9a;margin-top:3px">{{ data.total }} total records</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <form method="get" style="display:flex;gap:8px;flex-wrap:wrap">
+        <div class="search-box"><span>🔍</span><input name="search" placeholder="Search by SSID…" value="{{ search }}"/></div>
+        <button type="submit" class="btn btn-ghost">Search</button>
+        {% if search %}<a href="{{ url_for('history') }}" class="btn btn-ghost">× Clear</a>{% endif %}
+      </form>
+      <button class="btn btn-ghost btn-sm" onclick="openDownloadModal(event)" style="white-space:nowrap">⬇ Download PNG</button>
+    </div>
+  </div>
+
+  {% if data.scans %}
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr>
+      <th>#</th><th>SSID</th><th>BSSID</th><th>Encryption</th>
+      <th>Signal</th><th>Quality</th><th>Scapy</th><th>Anomaly</th>
+      <th>RF Result</th><th>SVM Result</th><th>Score</th>
+      <th>Scanned At</th><th style="text-align:right">Actions</th>
+    </tr></thead>
+    <tbody>
+    {% for s in data.scans %}
+    {% set q = s.quality if (s.quality and s.quality not in ['?','Unknown','']) else
+               ('Excellent' if s.signal_dbm >= -50 else
+                'Good'      if s.signal_dbm >= -60 else
+                'Fair'      if s.signal_dbm >= -70 else
+                'Poor'      if s.signal_dbm >= -80 else 'Very Poor') %}
+    <tr>
+      <td style="color:#546e9a;font-size:12px">{{ s.id }}</td>
+      <td style="font-weight:600;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ s.ssid or '—' }}</td>
+      <td><code style="font-size:11px;color:#8892b0">{{ s.bssid or '—' }}</code></td>
+      <td><span class="badge badge-blue">{{ s.encryption or '—' }}</span></td>
+      <td style="white-space:nowrap">{{ s.signal_dbm }} dBm</td>
+      <td><span class="badge {% if q in ['Excellent','Good'] %}badge-green{% elif q=='Fair' %}badge-orange{% else %}badge-red{% endif %}">{{ q }}</span></td>
+      <td>{% if s.scapy_used %}<span class="badge badge-blue">● Live</span>{% else %}<span class="badge badge-gray">OS</span>{% endif %}</td>
+      <td>{% if s.is_anomaly %}<span class="badge badge-red">⚠ Yes</span>{% else %}<span class="badge badge-green">✓ No</span>{% endif %}</td>
+      <td>{% if s.rf_result=='High Risk' %}<span class="rb-high">● High Risk</span>{% elif s.rf_result=='Moderate' %}<span class="rb-mod">● Moderate</span>{% else %}<span class="rb-low">● {{ s.rf_result or 'Low Risk' }}</span>{% endif %}</td>
+      <td>{% if s.svm_result=='High Risk' %}<span class="rb-high">● High Risk</span>{% elif s.svm_result=='Moderate' %}<span class="rb-mod">● Moderate</span>{% else %}<span class="rb-low">● {{ s.svm_result or 'Low Risk' }}</span>{% endif %}</td>
+      <td><strong style="color:{% if s.security_score>=70 %}#4caf7d{% elif s.security_score>=40 %}#f59e0b{% else %}#ef4444{% endif %}">{{ s.security_score }}/100</strong></td>
+      <td style="color:#546e9a;font-size:11px;white-space:nowrap">{{ s.scan_time[:16] if s.scan_time else '—' }}</td>
+      <td style="text-align:right">
+        <div style="display:flex;gap:6px;justify-content:flex-end">
+          <a href="{{ url_for('history_detail', sid=s.id) }}" class="btn btn-ghost btn-sm" title="View full details">👁 View</a>
+          <a href="/api/download-scan/{{ s.id }}.png" class="btn btn-ghost btn-sm" title="Download scan PNG">📥</a>
+          <button class="btn btn-danger btn-sm" onclick="delScan({{ s.id }},this)" title="Delete">🗑</button>
+        </div>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  <div class="pager">
+    {% if data.page>1 %}<a href="?page={{ data.page-1 }}&search={{ search }}" class="pg-btn">← Prev</a>{% endif %}
+    {% for p in range([1,data.page-2]|max, [data.pages+1,data.page+3]|min) %}
+      <a href="?page={{ p }}&search={{ search }}" class="pg-btn {{ 'active' if p==data.page }}">{{ p }}</a>
+    {% endfor %}
+    {% if data.page<data.pages %}<a href="?page={{ data.page+1 }}&search={{ search }}" class="pg-btn">Next →</a>{% endif %}
+    <span style="color:#546e9a;font-size:12px;margin-left:10px">Page {{ data.page }} of {{ data.pages }}</span>
+  </div>
+
+  {% else %}
+  <div class="empty">
+    <div class="empty-icon">📋</div>
+    <div style="font-size:15px;font-weight:600;margin-bottom:8px">
+      No records{% if search %} matching "{{ search }}"{% endif %}
+    </div>
+    <div style="font-size:13px;margin-bottom:20px">Run your first scan to see data here.</div>
+    <a href="{{ url_for('live_scan') }}" class="btn btn-primary">Start Scanning</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function delScan(id,btn){
+  if(!confirm(`Delete scan #${id}?`))return;
+  btn.disabled=true;
+  try{
+    const r=await fetch(`/api/scan/${id}`,{method:"DELETE"});
+    if((await r.json()).success){btn.closest("tr").remove();toast("Deleted","success");}
+    else{btn.disabled=false;toast("Delete failed","error");}
+  }catch{btn.disabled=false;}
+}
+</script>
+{% endblock %}

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>{% block title %}WiFi Security Analyzer{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}"/>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-logo"><span class="logo-icon">📡</span><span>WiFi Analyzer</span></div>
+  <nav class="sidebar-nav">
+    <p class="nav-label">MAIN</p>
+    <a href="{{ url_for('dashboard') }}"  class="nav-item {% if active_page=='dashboard' %}active{% endif %}">🏠 Dashboard</a>
+    <a href="{{ url_for('live_scan') }}"  class="nav-item {% if active_page=='live_scan' %}active{% endif %}">📶 Live Scan</a>
+    <a href="{{ url_for('threats') }}"    class="nav-item {% if active_page=='threats' %}active{% endif %}">⚠ Threats</a>
+    <a href="{{ url_for('history') }}"    class="nav-item {% if active_page=='history' %}active{% endif %}">🕐 History</a>
+    <p class="nav-label">DATA</p>
+    <a href="#" class="nav-item" onclick="openDownloadModal(event)">⬇ Download History</a>
+  </nav>
+  <div class="sidebar-footer">
+    <span class="dot active"></span> <span>AI Models Active</span>
+    <br><small>MSc Cyber Security · 2025</small>
+  </div>
+</aside>
+
+<div class="main-wrap">
+  <header class="topbar">
+    <button class="hamburger" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
+    <span class="topbar-title">{% block page_title %}{% endblock %}</span>
+    <div class="topbar-right">
+      <span class="badge badge-blue" id="hdr-count">…</span>
+      <a href="{{ url_for('live_scan') }}" class="btn btn-primary btn-sm">+ New Scan</a>
+    </div>
+  </header>
+  <main class="content">{% block content %}{% endblock %}</main>
+</div>
+
+<div id="toast"></div>
+
+<!-- ── Download Modal ─────────────────────────────────────────────────────── -->
+<div id="download-modal" style="display:none;position:fixed;inset:0;background:rgba(10,13,20,.88);
+     z-index:9001;align-items:center;justify-content:center;">
+  <div style="background:#111827;border:1px solid #2a3558;border-radius:16px;padding:32px;
+       max-width:460px;width:92%;box-shadow:0 24px 64px rgba(0,0,0,.6);">
+    <div style="font-size:18px;font-weight:700;color:#e8eaf6;margin-bottom:6px;">⬇ Download Reports</div>
+    <div style="font-size:13px;color:#546e9a;margin-bottom:24px;">
+      Downloads are saved as <strong style="color:#4a9eff">PNG image files</strong> — 
+      professional reports with charts and full scan details.
+    </div>
+
+    <div style="font-size:11px;font-weight:600;color:#546e9a;letter-spacing:.06em;
+         text-transform:uppercase;margin-bottom:10px;">Full History</div>
+    <button onclick="downloadFull()" class="btn btn-primary"
+            style="width:100%;justify-content:center;padding:12px;margin-bottom:20px;">
+      📊 Download Full History Report (PNG)
+    </button>
+
+    <div style="font-size:11px;font-weight:600;color:#546e9a;letter-spacing:.06em;
+         text-transform:uppercase;margin-bottom:10px;">Single Scan</div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <input id="scan-id-input" type="number" placeholder="Enter Scan ID…" min="1"
+        style="flex:1;padding:10px 14px;border-radius:8px;border:1px solid #2a3558;
+               background:#0d1117;color:#e8eaf6;font-size:13px;outline:none"/>
+      <button onclick="downloadSingle()" class="btn btn-ghost" style="white-space:nowrap">
+        ⬇ Download PNG
+      </button>
+    </div>
+    <div style="font-size:11px;color:#546e9a;margin-top:8px;">
+      Find Scan IDs in the <a href="/history" style="color:#4a9eff">History</a> page.
+    </div>
+    <div style="margin-top:20px;text-align:right">
+      <button onclick="closeDownloadModal()" class="btn btn-ghost btn-sm">✕ Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Global scan overlay ────────────────────────────────────────────────── -->
+<div id="scan-overlay" style="display:none;position:fixed;inset:0;background:rgba(10,13,20,.85);
+     z-index:9000;flex-direction:column;align-items:center;justify-content:center;gap:24px">
+  <div class="radar-wrap">
+    <div class="radar-ring r1"></div><div class="radar-ring r2"></div><div class="radar-ring r3"></div>
+    <div class="radar-icon">📡</div>
+  </div>
+  <div id="overlay-status" style="color:#e8eaf6;font-size:15px;font-weight:600;text-align:center">Scanning…</div>
+  <div class="overlay-steps" id="overlay-steps"></div>
+</div>
+
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+<script>
+function openDownloadModal(e) {
+  e.preventDefault();
+  document.getElementById('download-modal').style.display = 'flex';
+}
+function closeDownloadModal() {
+  document.getElementById('download-modal').style.display = 'none';
+}
+function downloadFull() {
+  window.location.href = '/api/download-history.png';
+  toast('Downloading image_wifi_scan_history.png…', 'success');
+  closeDownloadModal();
+}
+function downloadSingle() {
+  const id = document.getElementById('scan-id-input').value;
+  if (!id || isNaN(id) || id < 1) { toast('Please enter a valid Scan ID', 'error'); return; }
+  window.location.href = `/api/download-scan/${id}.png`;
+  toast(`Generating scan #${id} PNG report…`, 'success');
+  closeDownloadModal();
+}
+document.getElementById('download-modal').addEventListener('click', function(e) {
+  if (e.target === this) closeDownloadModal();
+});
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

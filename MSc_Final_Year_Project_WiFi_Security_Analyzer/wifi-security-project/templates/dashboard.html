@@ -1,0 +1,620 @@
+{% extends "base.html" %}
+{% block title %}Dashboard – WiFi Security Analyzer{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block content %}
+
+<!-- ── KPI cards ──────────────────────────────────────────────────────────── -->
+<div class="stats-grid" id="kpi-grid">
+  <div class="stat-card blue  kpi" id="kpi-total" data-val="{{ stats.total_scans }}">
+    <div class="kpi-glow blue"></div>
+    <div class="kpi-icon">📡</div><div class="stat-lbl">Total Scans</div>
+    <div class="stat-val blue kpi-num" id="cnt-total">0</div><div class="stat-sub">all time</div>
+    <div class="kpi-bar"><div class="kpi-fill kpi-fill-blue" id="bar-total"></div></div>
+  </div>
+  <div class="stat-card red   kpi" id="kpi-high"  data-val="{{ stats.high_risk }}">
+    <div class="kpi-glow red"></div>
+    <div class="kpi-icon">🔴</div><div class="stat-lbl">High Risk</div>
+    <div class="stat-val red  kpi-num" id="cnt-high">0</div><div class="stat-sub">networks</div>
+    <div class="kpi-bar"><div class="kpi-fill kpi-fill-red"  id="bar-high"></div></div>
+  </div>
+  <div class="stat-card orange kpi" id="kpi-mod"  data-val="{{ stats.moderate }}">
+    <div class="kpi-glow orange"></div>
+    <div class="kpi-icon">🟠</div><div class="stat-lbl">Moderate</div>
+    <div class="stat-val orange kpi-num" id="cnt-mod">0</div><div class="stat-sub">networks</div>
+    <div class="kpi-bar"><div class="kpi-fill kpi-fill-orange" id="bar-mod"></div></div>
+  </div>
+  <div class="stat-card green kpi" id="kpi-low"   data-val="{{ stats.low_risk }}">
+    <div class="kpi-glow green"></div>
+    <div class="kpi-icon">🟢</div><div class="stat-lbl">Low Risk</div>
+    <div class="stat-val green kpi-num" id="cnt-low">0</div><div class="stat-sub">networks</div>
+    <div class="kpi-bar"><div class="kpi-fill kpi-fill-green" id="bar-low"></div></div>
+  </div>
+  <div class="stat-card purple kpi" id="kpi-anom" data-val="{{ stats.anomalies }}">
+    <div class="kpi-glow purple"></div>
+    <div class="kpi-icon">⚠</div><div class="stat-lbl">Anomalies</div>
+    <div class="stat-val purple kpi-num" id="cnt-anom">0</div><div class="stat-sub">detected</div>
+    <div class="kpi-bar"><div class="kpi-fill kpi-fill-purple" id="bar-anom"></div></div>
+  </div>
+  <div class="stat-card blue  kpi" id="kpi-avg"   data-val="{{ stats.avg_score }}">
+    <div class="kpi-glow blue"></div>
+    <div class="kpi-icon">🛡</div><div class="stat-lbl">Avg Score</div>
+    <div class="stat-val blue  kpi-num" id="cnt-avg">0</div><div class="stat-sub">/ 100 security</div>
+    <div class="kpi-bar"><div class="kpi-fill kpi-fill-blue" id="bar-avg"></div></div>
+  </div>
+</div>
+
+<!-- ── Main charts row ────────────────────────────────────────────────────── -->
+<div class="charts-grid">
+  <div class="card chart-card" id="cc-risk">
+    <div class="card-title">Risk Distribution <span class="ch-tag">BAR</span></div>
+    <div class="ch-hint">Number of scans per risk level</div>
+    <div class="chart-box"><canvas id="c-risk"></canvas></div>
+  </div>
+  <div class="card chart-card" id="cc-time">
+    <div class="card-title">Security Score Timeline <span class="ch-tag">LINE</span></div>
+    <div class="ch-hint">Score (0–100) across recent scans</div>
+    <div class="chart-box"><canvas id="c-time"></canvas></div>
+  </div>
+  <div class="card chart-card" id="cc-enc">
+    <div class="card-title">Encryption Types <span class="ch-tag">BAR</span></div>
+    <div class="ch-hint">Scan count by encryption standard</div>
+    <div class="chart-box"><canvas id="c-enc"></canvas></div>
+  </div>
+  <div class="card chart-card" id="cc-freq">
+    <div class="card-title">Frequency Bands <span class="ch-tag">DOUGHNUT</span></div>
+    <div class="ch-hint">2.4 GHz vs 5 GHz vs 6 GHz</div>
+    <div class="chart-box"><canvas id="c-freq"></canvas></div>
+  </div>
+</div>
+
+<!-- ── Model Performance row — TWO separate cards ─────────────────────────── -->
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+  <!-- Random Forest -->
+  <div class="card chart-card model-perf-card" id="cc-rf">
+    <div class="model-card-hdr">
+      <div>
+        <div class="card-title" style="margin:0">🌲 Random Forest
+          <span class="ch-tag" style="background:rgba(74,158,255,.15);color:#4a9eff">RADAR</span>
+        </div>
+        <div class="ch-hint" style="margin:4px 0 0">Performance metrics (%)</div>
+      </div>
+      <div class="model-badges">
+        <span class="mbadge blue">500 Trees</span>
+        <span id="rf-acc-badge" class="mbadge green">—%</span>
+      </div>
+    </div>
+    <div class="chart-box" style="height:220px"><canvas id="c-rf"></canvas></div>
+    <!-- Metric bars -->
+    <div class="mbar-grid" id="rf-bars"></div>
+  </div>
+
+  <!-- SVM -->
+  <div class="card chart-card model-perf-card" id="cc-svm">
+    <div class="model-card-hdr">
+      <div>
+        <div class="card-title" style="margin:0">🧠 SVM
+          <span class="ch-tag" style="background:rgba(76,175,125,.15);color:#4caf7d">RADAR</span>
+        </div>
+        <div class="ch-hint" style="margin:4px 0 0">Performance metrics (%)</div>
+      </div>
+      <div class="model-badges">
+        <span class="mbadge green">RBF Kernel</span>
+        <span id="svm-acc-badge" class="mbadge green">—%</span>
+      </div>
+    </div>
+    <div class="chart-box" style="height:220px"><canvas id="c-svm"></canvas></div>
+    <div class="mbar-grid" id="svm-bars"></div>
+  </div>
+</div>
+
+<!-- ── Live ticker ────────────────────────────────────────────────────────── -->
+<div class="ticker-wrap" id="ticker-wrap" style="display:none">
+  <span class="ticker-label">LATEST</span>
+  <span class="ticker-content" id="ticker-text">—</span>
+  <span class="ticker-dot"></span>
+</div>
+
+<!-- ── Recent scans table ─────────────────────────────────────────────────── -->
+<div class="card" id="recent-card">
+  <div class="sec-hdr">
+    <div>
+      <div class="card-title" style="margin:0">Recently Scanned Networks</div>
+      <div style="font-size:12px;color:#546e9a;margin-top:3px" id="recent-count">
+        {{ stats.recent_scans|length }} most recent
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <div id="live-dot" style="display:flex;align-items:center;gap:6px;
+           font-size:12px;color:#4caf7d;opacity:0;transition:opacity .4s">
+        <span style="width:8px;height:8px;border-radius:50%;background:#4caf7d;
+               display:inline-block;animation:kpulse 1.5s infinite"></span>Live
+      </div>
+      <a href="{{ url_for('history') }}"  class="btn btn-ghost btn-sm">View All →</a>
+      <a href="{{ url_for('live_scan') }}" class="btn btn-primary btn-sm">+ New Scan</a>
+    </div>
+  </div>
+
+  {% if stats.recent_scans %}
+  <div class="tbl-wrap">
+  <table id="recent-table">
+    <thead><tr>
+      <th>SSID</th><th>BSSID</th><th>Encryption</th>
+      <th>Signal</th><th>Quality</th><th>Frequency</th><th>Anomaly</th>
+      <th>RF Result</th><th>SVM Result</th><th>Score</th><th>Time</th><th></th>
+    </tr></thead>
+    <tbody id="recent-tbody">
+    {% for s in stats.recent_scans %}
+    {% set q = s.quality if (s.quality and s.quality not in ['?','Unknown','']) else
+               ('Excellent' if s.signal_dbm >= -50 else 'Good' if s.signal_dbm >= -60
+                else 'Fair' if s.signal_dbm >= -70 else 'Poor' if s.signal_dbm >= -80
+                else 'Very Poor') %}
+    <tr class="tbl-row-in" style="animation-delay:{{ loop.index0 * 0.04 }}s">
+      <td><strong>{{ s.ssid or '—' }}</strong></td>
+      <td><code style="font-size:11px;color:#8892b0">{{ s.bssid or '—' }}</code></td>
+      <td><span class="badge badge-blue">{{ s.encryption or '—' }}</span></td>
+      <td style="white-space:nowrap">{{ s.signal_dbm }} dBm</td>
+      <td><span class="badge {% if q in ['Excellent','Good'] %}badge-green{% elif q=='Fair' %}badge-orange{% else %}badge-red{% endif %}">{{ q }}</span></td>
+      <td><span class="badge {% if '5' in (s.frequency or '') %}badge-purple{% elif '6' in (s.frequency or '') %}badge-orange{% else %}badge-gray{% endif %}">{{ s.frequency or '2.4 GHz' }}</span></td>
+      <td>{% if s.is_anomaly %}<span class="badge badge-red">⚠ Yes</span>{% else %}<span class="badge badge-green">✓ No</span>{% endif %}</td>
+      <td>{% if s.rf_result=='High Risk' %}<span class="rb-high">● High Risk</span>{% elif s.rf_result=='Moderate' %}<span class="rb-mod">● Moderate</span>{% else %}<span class="rb-low">● {{ s.rf_result or 'Low Risk' }}</span>{% endif %}</td>
+      <td>{% if s.svm_result=='High Risk' %}<span class="rb-high">● High Risk</span>{% elif s.svm_result=='Moderate' %}<span class="rb-mod">● Moderate</span>{% else %}<span class="rb-low">● {{ s.svm_result or 'Low Risk' }}</span>{% endif %}</td>
+      <td>
+        <div class="score-pill {% if s.security_score>=70 %}sp-green{% elif s.security_score>=40 %}sp-orange{% else %}sp-red{% endif %}">
+          {{ s.security_score }}/100
+        </div>
+      </td>
+      <td style="color:#546e9a;font-size:11px;white-space:nowrap">{{ s.scan_time[:16].replace('T',' ') if s.scan_time else '—' }}</td>
+      <td><a href="{{ url_for('history_detail', sid=s.id) }}" class="btn btn-ghost btn-sm">👁 View</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="empty">
+    <div class="empty-icon">📡</div>
+    <div style="font-size:15px;font-weight:600;margin-bottom:8px">No scans yet</div>
+    <div style="font-size:13px;margin-bottom:20px">Run your first WiFi scan to populate the dashboard.</div>
+    <a href="{{ url_for('live_scan') }}" class="btn btn-primary">Start Scanning</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<style>
+/* ── KPI cards ──────────────────────────────────────────────────────── */
+.kpi { position:relative; overflow:hidden; cursor:default; }
+.kpi-glow {
+  position:absolute; top:-30px; right:-30px;
+  width:90px; height:90px; border-radius:50%; opacity:.08;
+  transition: opacity .4s, transform .4s;
+}
+.kpi:hover .kpi-glow { opacity:.18; transform:scale(1.5); }
+.kpi-glow.blue   { background:#4a9eff; }
+.kpi-glow.red    { background:#ef4444; }
+.kpi-glow.orange { background:#f59e0b; }
+.kpi-glow.green  { background:#4caf7d; }
+.kpi-glow.purple { background:#8b5cf6; }
+.kpi-icon { font-size:20px; margin-bottom:2px; opacity:.65; }
+.kpi-bar  { height:3px; background:rgba(255,255,255,.07); border-radius:2px; margin-top:10px; overflow:hidden; }
+.kpi-fill { height:100%; border-radius:2px; width:0; transition:width 1.4s cubic-bezier(.4,0,.2,1); }
+.kpi-fill-blue   { background:linear-gradient(90deg,#4a9eff,#22d3ee); }
+.kpi-fill-red    { background:linear-gradient(90deg,#ef4444,#f87171); }
+.kpi-fill-orange { background:linear-gradient(90deg,#f59e0b,#fbbf24); }
+.kpi-fill-green  { background:linear-gradient(90deg,#4caf7d,#34d399); }
+.kpi-fill-purple { background:linear-gradient(90deg,#8b5cf6,#a78bfa); }
+@keyframes kpulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(1.4)} }
+
+/* ── Chart cards ────────────────────────────────────────────────────── */
+.chart-card { transition:box-shadow .25s, transform .25s; }
+.chart-card:hover { box-shadow:0 10px 38px rgba(74,158,255,.13); transform:translateY(-2px); }
+.ch-tag {
+  display:inline-block; font-size:9px; font-weight:700; letter-spacing:.07em;
+  padding:2px 7px; border-radius:20px; margin-left:6px; vertical-align:middle;
+  text-transform:uppercase; background:rgba(74,158,255,.1); color:#4a9eff;
+}
+.ch-hint { font-size:11px; color:#546e9a; margin:-4px 0 8px; font-style:italic; }
+
+/* ── Model perf cards ───────────────────────────────────────────────── */
+.model-perf-card { border-top:2px solid transparent; }
+#cc-rf  { border-top-color:#4a9eff; }
+#cc-svm { border-top-color:#4caf7d; }
+.model-card-hdr { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:10px; }
+.model-badges { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+.mbadge {
+  font-size:10px; font-weight:600; padding:2px 8px; border-radius:12px;
+  background:rgba(74,158,255,.12); color:#4a9eff;
+}
+.mbadge.green { background:rgba(76,175,125,.12); color:#4caf7d; }
+
+/* Metric progress bars inside model cards */
+.mbar-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px 16px; margin-top:10px; }
+.mbar-item {}
+.mbar-label { display:flex; justify-content:space-between; font-size:10px; color:#8892b0; margin-bottom:3px; }
+.mbar-track { height:5px; background:#2a3558; border-radius:3px; overflow:hidden; }
+.mbar-fill  { height:100%; border-radius:3px; width:0; transition:width 1.2s cubic-bezier(.4,0,.2,1); }
+
+/* ── Score pill ─────────────────────────────────────────────────────── */
+.score-pill { display:inline-block; font-size:12px; font-weight:700; padding:3px 10px; border-radius:20px; }
+.sp-green  { background:rgba(76,175,125,.15); color:#4caf7d; }
+.sp-orange { background:rgba(245,158,11,.15);  color:#f59e0b; }
+.sp-red    { background:rgba(239,68,68,.15);   color:#ef4444; }
+
+/* ── Live ticker ────────────────────────────────────────────────────── */
+.ticker-wrap {
+  display:flex; align-items:center; gap:12px;
+  background:rgba(74,158,255,.06); border:1px solid rgba(74,158,255,.15);
+  border-radius:10px; padding:10px 16px; margin-bottom:14px;
+  font-size:12px; animation:tslide .4s ease;
+}
+@keyframes tslide { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+.ticker-label { font-size:10px; font-weight:700; letter-spacing:.1em; color:#4a9eff;
+                background:rgba(74,158,255,.15); padding:2px 8px; border-radius:4px; }
+.ticker-content { flex:1; color:#e8eaf6; }
+.ticker-dot { width:8px; height:8px; border-radius:50%; background:#4caf7d;
+              animation:kpulse 1.5s infinite; }
+
+/* ── Table ──────────────────────────────────────────────────────────── */
+@keyframes rowIn {
+  from { opacity:0; transform:translateX(-8px); }
+  to   { opacity:1; transform:translateX(0); }
+}
+.tbl-row-in { animation:rowIn .35s ease both; }
+.tbl-row-new { animation:rowHL 2.5s ease; }
+@keyframes rowHL {
+  0%,25% { background:rgba(74,158,255,.13); }
+  100%   { background:transparent; }
+}
+
+/* ── Fade in ────────────────────────────────────────────────────────── */
+@keyframes fadeUp {
+  from { opacity:0; transform:translateY(16px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+</style>
+
+<script>
+const _stats = {{ stats|tojson }};
+const _meta  = {{ meta|tojson }};
+
+/* ── Utility ───────────────────────────────────────────────────────────────── */
+function animCount(el, target, dur=900) {
+  if (!el) return;
+  let s = null;
+  const step = ts => {
+    if (!s) s = ts;
+    const p = Math.min((ts - s) / dur, 1);
+    const e = 1 - Math.pow(1 - p, 3);
+    el.textContent = Math.round(e * target);
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+const GRID   = '#2a3558';
+const TICK   = '#546e9a';
+const TEXT   = '#8892b0';
+const TITLE  = { color: '#e8eaf6', font: { size: 10 } };
+const LABEL  = { color: TICK, font: { size: 10 } };
+
+/* ── KPI entrance + counters ───────────────────────────────────────────────── */
+const total = _stats.total_scans || 1;
+document.querySelectorAll('.kpi').forEach((card, i) => {
+  card.style.opacity = '0'; card.style.transform = 'translateY(22px)';
+  setTimeout(() => {
+    card.style.transition = 'opacity .5s ease, transform .5s ease, box-shadow .2s, background .2s';
+    card.style.opacity = '1'; card.style.transform = 'translateY(0)';
+    const numEl = card.querySelector('.kpi-num');
+    const val = parseFloat(card.dataset.val) || 0;
+    animCount(numEl, val, 1000);
+    setTimeout(() => {
+      const fill = card.querySelector('.kpi-fill');
+      if (!fill) return;
+      const id = card.id;
+      let pct = 100;
+      if (id==='kpi-high')  pct = (_stats.high_risk  / total) * 100;
+      if (id==='kpi-mod')   pct = (_stats.moderate   / total) * 100;
+      if (id==='kpi-low')   pct = (_stats.low_risk   / total) * 100;
+      if (id==='kpi-anom')  pct = (_stats.anomalies  / total) * 100;
+      if (id==='kpi-avg')   pct = _stats.avg_score   || 0;
+      fill.style.width = Math.min(pct, 100) + '%';
+    }, 700);
+  }, 80 + i * 70);
+});
+
+/* ── Chart cards entrance ──────────────────────────────────────────────────── */
+['cc-risk','cc-time','cc-enc','cc-freq','cc-rf','cc-svm','recent-card'].forEach((id,i)=>{
+  const el = document.getElementById(id);
+  if(!el) return;
+  el.style.opacity='0'; el.style.transform='translateY(14px)';
+  setTimeout(()=>{
+    el.style.transition='opacity .5s ease,transform .5s ease,box-shadow .25s,transform .25s';
+    el.style.opacity='1'; el.style.transform='translateY(0)';
+  }, 500 + i*80);
+});
+
+/* ── Chart.js charts ───────────────────────────────────────────────────────── */
+
+/* 1 · Risk distribution */
+new Chart(document.getElementById('c-risk'),{
+  type:'bar',
+  data:{
+    labels:['High Risk','Moderate','Low Risk'],
+    datasets:[{
+      label:'Scans',
+      data:[_stats.high_risk,_stats.moderate,_stats.low_risk],
+      backgroundColor:['rgba(239,68,68,.7)','rgba(245,158,11,.7)','rgba(76,175,125,.7)'],
+      borderColor:['#ef4444','#f59e0b','#4caf7d'],
+      borderWidth:1, borderRadius:8,
+      hoverBackgroundColor:['rgba(239,68,68,.95)','rgba(245,158,11,.95)','rgba(76,175,125,.95)'],
+    }]
+  },
+  options:{
+    responsive:true, maintainAspectRatio:false,
+    animation:{duration:1000,easing:'easeOutQuart'},
+    plugins:{legend:{display:false}},
+    scales:{
+      x:{grid:{color:GRID},ticks:{color:TICK},title:{display:true,text:'Risk Category',...LABEL}},
+      y:{grid:{color:GRID},ticks:{color:TICK,stepSize:1},beginAtZero:true,
+         title:{display:true,text:'Number of Scans',...LABEL}}
+    }
+  }
+});
+
+/* 2 · Score timeline */
+const rec = (_stats.recent_scans||[]).slice().reverse();
+new Chart(document.getElementById('c-time'),{
+  type:'line',
+  data:{
+    labels: rec.map(s=>s.scan_time?(s.scan_time.substr(0,16).replace('T',' ')):''),
+    datasets:[{
+      label:'Security Score',
+      data: rec.map(s=>s.security_score||0),
+      borderColor:'#4a9eff',
+      backgroundColor: ctx=>{
+        const g=ctx.chart.ctx.createLinearGradient(0,0,0,180);
+        g.addColorStop(0,'rgba(74,158,255,.28)'); g.addColorStop(1,'rgba(74,158,255,0)');
+        return g;
+      },
+      tension:.45, fill:true,
+      pointRadius:5, pointBackgroundColor:'#4a9eff',
+      pointHoverRadius:8, pointBorderColor:'#fff', pointBorderWidth:2,
+      segment:{
+        borderColor:ctx=>{
+          const v=ctx.p1.parsed.y;
+          return v>=70?'#4caf7d':v>=40?'#f59e0b':'#ef4444';
+        }
+      }
+    }]
+  },
+  options:{
+    responsive:true,maintainAspectRatio:false,
+    animation:{duration:1200,easing:'easeOutCubic'},
+    plugins:{legend:{display:false},
+             tooltip:{callbacks:{label:ctx=>`Score: ${ctx.raw}/100`}}},
+    scales:{
+      x:{grid:{color:GRID},ticks:{color:TICK,maxRotation:35,font:{size:9}},
+         title:{display:true,text:'Scan Date & Time',...LABEL}},
+      y:{min:0,max:100,grid:{color:GRID},ticks:{color:TICK},
+         title:{display:true,text:'Security Score (0–100)',...LABEL}}
+    }
+  }
+});
+
+/* 3 · Encryption */
+const enc  = _stats.enc_distribution||{};
+const ecol = {'WPA3':'#4caf7d','WPA2/WPA3':'#22d3ee','WPA2':'#4a9eff',
+               'WPA':'#f59e0b','WEP':'#ef4444','Open':'#7c3aed'};
+new Chart(document.getElementById('c-enc'),{
+  type:'bar',
+  data:{
+    labels:Object.keys(enc),
+    datasets:[{
+      label:'Scans',
+      data:Object.values(enc),
+      backgroundColor:Object.keys(enc).map(k=>ecol[k]||'#4a9eff'),
+      borderRadius:8,
+      hoverBackgroundColor:Object.keys(enc).map(k=>(ecol[k]||'#4a9eff')+'dd'),
+    }]
+  },
+  options:{
+    responsive:true,maintainAspectRatio:false,
+    animation:{duration:900,easing:'easeOutQuart'},
+    plugins:{legend:{display:false}},
+    scales:{
+      x:{grid:{color:GRID},ticks:{color:TICK},
+         title:{display:true,text:'Encryption Standard',...LABEL}},
+      y:{grid:{color:GRID},ticks:{color:TICK,stepSize:1},beginAtZero:true,
+         title:{display:true,text:'Number of Scans',...LABEL}}
+    }
+  }
+});
+
+/* 4 · Frequency doughnut */
+const freqCounts = {}, scansAll = _stats.recent_scans||[];
+// Build from recent scans (best available)
+scansAll.forEach(s=>{
+  const f = s.frequency||'2.4 GHz';
+  const key = f.includes('5')?'5 GHz':f.includes('6')?'6 GHz':'2.4 GHz';
+  freqCounts[key]=(freqCounts[key]||0)+1;
+});
+const fKeys = Object.keys(freqCounts);
+const fVals = fKeys.map(k=>freqCounts[k]);
+new Chart(document.getElementById('c-freq'),{
+  type:'doughnut',
+  data:{
+    labels:fKeys.length?fKeys:['2.4 GHz'],
+    datasets:[{
+      data:fVals.length?fVals:[1],
+      backgroundColor:['#4a9eff','#8b5cf6','#4caf7d'],
+      borderColor:'#111827', borderWidth:3,
+      hoverOffset:10,
+    }]
+  },
+  options:{
+    responsive:true,maintainAspectRatio:false,
+    animation:{duration:1000,easing:'easeOutBack'},
+    cutout:'65%',
+    plugins:{
+      legend:{position:'bottom',labels:{color:TEXT,boxWidth:12,padding:14}},
+      tooltip:{callbacks:{label:ctx=>`${ctx.label}: ${ctx.raw} scan(s)`}}
+    }
+  }
+});
+
+/* ── Model performance radars ──────────────────────────────────────────────── */
+const rf  = _meta.rf_metrics  || {};
+const svm = _meta.svm_metrics || {};
+const toP = v => +(((v||0)*100).toFixed(1));
+const METRIC_KEYS   = ['accuracy','precision','recall','f1','auc'];
+const METRIC_LABELS = ['Accuracy','Precision','Recall','F1 Score','AUC-ROC'];
+
+function makeRadar(canvasId, label, data, borderColor, bgColor) {
+  return new Chart(document.getElementById(canvasId),{
+    type:'radar',
+    data:{
+      labels: METRIC_LABELS,
+      datasets:[{
+        label, data,
+        borderColor, backgroundColor:bgColor,
+        pointBackgroundColor:borderColor,
+        pointRadius:4, pointHoverRadius:7, borderWidth:2.5,
+      }]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      animation:{duration:1400,easing:'easeOutBack'},
+      scales:{
+        r:{
+          min:0,max:100,
+          grid:{color:GRID}, angleLines:{color:GRID},
+          ticks:{display:true,stepSize:25,color:TICK,
+                 backdropColor:'transparent',font:{size:8},
+                 callback:v=>v+'%'},
+          pointLabels:{color:'#a0aec0',font:{size:10}}
+        }
+      },
+      plugins:{
+        legend:{display:false},
+        tooltip:{callbacks:{label:ctx=>`${ctx.dataset.label}: ${ctx.raw.toFixed(1)}%`}}
+      }
+    }
+  });
+}
+
+makeRadar('c-rf',
+  'Random Forest',
+  METRIC_KEYS.map(k=>toP(rf[k])),
+  '#4a9eff', 'rgba(74,158,255,.18)'
+);
+makeRadar('c-svm',
+  'SVM',
+  METRIC_KEYS.map(k=>toP(svm[k])),
+  '#4caf7d', 'rgba(76,175,125,.18)'
+);
+
+/* Update accuracy badges */
+document.getElementById('rf-acc-badge').textContent  = `${toP(rf.accuracy)}% Acc`;
+document.getElementById('svm-acc-badge').textContent = `${toP(svm.accuracy)}% Acc`;
+
+/* Metric progress bars */
+function buildMetricBars(containerId, metricsObj, fillClass) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  METRIC_KEYS.forEach((k, i) => {
+    const pct = toP(metricsObj[k]);
+    const col = pct >= 95 ? '#4caf7d' : pct >= 80 ? '#f59e0b' : '#ef4444';
+    el.innerHTML += `
+      <div class="mbar-item">
+        <div class="mbar-label">
+          <span>${METRIC_LABELS[i]}</span>
+          <span style="color:${col};font-weight:700">${pct}%</span>
+        </div>
+        <div class="mbar-track">
+          <div class="mbar-fill" data-pct="${pct}"
+               style="background:${col}"></div>
+        </div>
+      </div>`;
+  });
+  // Animate after paint
+  setTimeout(() => {
+    el.querySelectorAll('.mbar-fill').forEach(b => {
+      b.style.width = b.dataset.pct + '%';
+    });
+  }, 800);
+}
+buildMetricBars('rf-bars',  rf,  'blue');
+buildMetricBars('svm-bars', svm, 'green');
+
+/* ── Live ticker & auto-refresh ────────────────────────────────────────────── */
+let lastId = ((_stats.recent_scans||[])[0]||{}).id || 0;
+
+function showTicker(scan) {
+  const wrap = document.getElementById('ticker-wrap');
+  const text = document.getElementById('ticker-text');
+  const risk = scan.rf_result||'Low Risk';
+  const col  = risk==='High Risk'?'#ef4444':risk==='Moderate'?'#f59e0b':'#4caf7d';
+  text.innerHTML = `<strong style="color:#e8eaf6">${scan.ssid||'—'}</strong>
+    &nbsp;·&nbsp;<span style="color:${col};font-weight:600">${risk}</span>
+    &nbsp;·&nbsp;Score: <strong style="color:${col}">${scan.security_score}/100</strong>
+    &nbsp;·&nbsp;${(scan.scan_time||'').substr(0,16).replace('T',' ')}`;
+  wrap.style.display='flex';
+}
+
+function prependRow(s) {
+  const tbody = document.getElementById('recent-tbody');
+  if (!tbody) return;
+  const q = s.quality||(s.signal_dbm>=-60?'Good':s.signal_dbm>=-70?'Fair':'Poor');
+  const qc = ['Excellent','Good'].includes(q)?'badge-green':q==='Fair'?'badge-orange':'badge-red';
+  const rfc = s.rf_result==='High Risk'?'rb-high':s.rf_result==='Moderate'?'rb-mod':'rb-low';
+  const svc = s.svm_result==='High Risk'?'rb-high':s.svm_result==='Moderate'?'rb-mod':'rb-low';
+  const spc = s.security_score>=70?'sp-green':s.security_score>=40?'sp-orange':'sp-red';
+  const fc  = (s.frequency||'').includes('5')?'badge-purple':'badge-gray';
+  const tr  = document.createElement('tr');
+  tr.className = 'tbl-row-new';
+  tr.innerHTML = `
+    <td><strong>${s.ssid||'—'}</strong></td>
+    <td><code style="font-size:11px;color:#8892b0">${s.bssid||'—'}</code></td>
+    <td><span class="badge badge-blue">${s.encryption||'—'}</span></td>
+    <td>${s.signal_dbm} dBm</td>
+    <td><span class="badge ${qc}">${q}</span></td>
+    <td><span class="badge ${fc}">${s.frequency||'2.4 GHz'}</span></td>
+    <td>${s.is_anomaly?'<span class="badge badge-red">⚠ Yes</span>':'<span class="badge badge-green">✓ No</span>'}</td>
+    <td><span class="${rfc}">● ${s.rf_result||'Low Risk'}</span></td>
+    <td><span class="${svc}">● ${s.svm_result||'Low Risk'}</span></td>
+    <td><div class="score-pill ${spc}">${s.security_score}/100</div></td>
+    <td style="color:#546e9a;font-size:11px">${(s.scan_time||'').substr(0,16).replace('T',' ')}</td>
+    <td><a href="/history/${s.id}" class="btn btn-ghost btn-sm">👁 View</a></td>`;
+  tbody.prepend(tr);
+  while(tbody.children.length>10) tbody.removeChild(tbody.lastChild);
+}
+
+async function pollStats() {
+  try {
+    const d = await (await fetch('/api/dashboard-stats')).json();
+    const map = {
+      'cnt-total':d.total_scans,'cnt-high':d.high_risk,
+      'cnt-mod':d.moderate,'cnt-low':d.low_risk,
+      'cnt-anom':d.anomalies,'cnt-avg':d.avg_score
+    };
+    Object.entries(map).forEach(([id,val])=>{
+      const el=document.getElementById(id);
+      if(el && parseInt(el.textContent)!==Math.round(val)) animCount(el,val,500);
+    });
+    const newest=(d.recent_scans||[])[0];
+    if(newest && newest.id>lastId){
+      lastId=newest.id;
+      showTicker(newest);
+      prependRow(newest);
+      const ld=document.getElementById('live-dot');
+      if(ld){ld.style.opacity='1';setTimeout(()=>ld.style.opacity='0',5000);}
+    }
+  } catch(e){}
+}
+setInterval(pollStats, 15000);
+
+if(_stats.recent_scans && _stats.recent_scans.length)
+  setTimeout(()=>showTicker(_stats.recent_scans[0]), 1800);
+</script>
+{% endblock %}
